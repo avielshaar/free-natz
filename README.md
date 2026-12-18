@@ -8,9 +8,7 @@ The app itself is in Hebrew and right to left. This README is in English.
 
 | Address | What it is |
 | --- | --- |
-| https://free-natz.surge.sh | Primary deployment (surge.sh) |
-| https://natz-lane-aviel.surge.sh | Second surge.sh address, same build |
-| https://avielshaar.github.io/free-natz/ | GitHub Pages demo, served from `dist/` in this repo |
+| https://free-natz.surge.sh | The live app (surge.sh) |
 
 This repository used to be called `natz-meter`; the old URL redirects here.
 
@@ -70,8 +68,7 @@ src/lanes.json     lane data (1,008 segments)
 src/style.css      styles
 src/sw.js          service worker template; __BUILD__ is replaced at build time
 build.sh           build and deploy script
-dist/              committed build output, served by GitHub Pages
-index.html         redirects the Pages root to dist/
+dist/              build output written by build.sh (git-ignored, not committed)
 test_sim.tsx       simulation harness for the lane-matching logic (not part of the build)
 src/test_simulated_tracks.tsx  earlier copy of the same harness
 ```
@@ -92,7 +89,7 @@ Two things to know before you run it on your own machine:
 - The script starts with `cd /tmp/sa`, so it expects the project to sit at that path. Change that line if you clone it elsewhere.
 - The surge deploy step publishes to the addresses above and needs the surge account that owns them. For a fork, drop those lines and host `dist/` anywhere static.
 
-GitHub Pages serves the repository root, so `index.html` at the root redirects to `dist/`, and `dist/` is committed rather than generated in CI. After a new build, commit the updated `dist/` as well or the demo page will keep serving the old bundle.
+`build.sh` writes the build into `dist/` and deploys it with the `surge` CLI; `dist/` is git-ignored, so a build never ends up in the repository.
 
 ## Editing lane data
 
