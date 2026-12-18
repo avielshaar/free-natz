@@ -206,7 +206,7 @@ function useMap(pos: Pos | null, day: number, min: number, selected: Lane | null
     // so cache it: computing it per lane on every pan/zoom frame cost ~9ms/frame at country zoom (measured).
     const stateCache = useRef<{ key: string; m: Map<Lane, Level> }>({ key: '', m: new Map() });
     const view = useRef((() => { const h = (typeof location !== 'undefined' ? location.hash : '').replace('#', '').split(','); const v = { lat: 32.0853, lon: 34.7818, z: 16, rot: 0, off: 0 }; if (h.length === 3 && h.every(x => x !== '' && !isNaN(+x))) { v.lat = +h[0]; v.lon = +h[1]; v.z = Math.max(11, Math.min(19.4, +h[2])); } return v; })());
-    const tiles = useRef(new Map<string, ImageBitmap | 'loading' | 'fail'>());
+    const tiles = useRef(new Map<string, ImageBitmap | HTMLCanvasElement | 'loading' | 'fail'>());
     const [follow, setFollow] = useState(true);
     const followRef = useRef(true);
     const [tileFail, setTileFail] = useState(false);

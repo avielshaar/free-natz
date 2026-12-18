@@ -1,3 +1,4 @@
+declare const process: any;
 import { evaluate, VEHICLES, laneStateV } from './src/App';
 import lanes from './src/lanes.json';
 const L: any[] = lanes as any;
@@ -33,3 +34,25 @@ for (const [i, j, d] of cand.slice(0, 120)) {
 }
 console.log('pair-only: A ranked before B: track',pk1+'/'+n,'single',pk2+'/'+n);
 console.log('first-match is true lane: with track', ok1 + '/' + n, ' single fix', ok2 + '/' + n);
+
+// --- assertions (npm test must fail loudly, not just print) ---
+let failures = 0;
+const check = (name: string, cond: boolean) => { console.log((cond ? 'PASS' : 'FAIL') + ' ' + name); if (!cond) failures++; };
+check('lane data loaded (>900 segments)', L.length > 900);
+check('found a 24h Saturday lane allowing taxis', !!tl);
+// On that lane at Sat 11:10: a private car is blocked, a taxi is allowed.
+const carR = evaluate(pos(mid[0], mid[1]), sat, min, VEHICLES[0]);
+const taxiR = evaluate(pos(mid[0], mid[1]), sat, min, VEHICLES.find(v => v.id === 'taxi')!);
+check('private car not given the green light', carR.level === 'active' || carR.level === 'unknown');
+check('taxi allowed on active lane', taxiR.level !== 'active');
+check('laneStateV: taxi allowed flag', laneStateV(tl, sat, min, VEHICLES.find(v => v.id === 'taxi')!).allowed === true);
+check('laneStateV: car still active', laneStateV(tl, sat, min, VEHICLES[0]).level === 'active');
+// Far from any lane (middle of the sea) there is no lane to report.
+const sea = evaluate(pos(32.0, 34.0), sat, min, VEHICLES[0]);
+check('no lane in the sea', sea.level === 'none' || sea.lanes.length === 0);
+// Simulated-track matching: with a GPS track, the true lane should rank
+// first for a clear majority of parallel-lane cases.
+check('simulated pairs found', n > 20);
+check('track matching ranks true lane first >60%', n > 0 && ok1 / n > 0.6);
+if (failures) { console.error(failures + ' check(s) failed'); process.exit(1); }
+console.log('All checks passed.');

@@ -1,5 +1,5 @@
-import { evaluate, VEHICLES, laneStateV } from './src/App';
-import lanes from './src/lanes.json';
+import { evaluate, VEHICLES, laneStateV } from './App';
+import lanes from './lanes.json';
 const L: any[] = lanes as any;
 const kx = (la: number) => 111320 * Math.cos(la * Math.PI / 180), ky = 110574;
 function rnd() { let s = 12345; return () => (s = (s * 1664525 + 1013904223) % 4294967296) / 4294967296; }
