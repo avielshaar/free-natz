@@ -1,6 +1,6 @@
-# מד נת"ץ · Free-Natz
+# מד נת"צ · Free-Natz
 
-A map-first web app (PWA) that answers one question from where you are and what time it is: does this road have a public-transport lane (נת"ץ, "natatz"), and may I drive in it with my vehicle?
+A map-first web app (PWA) that answers one question from where you are and what time it is: does this road have a public-transport lane (נת"צ, "natatz"), and may I drive in it with my vehicle?
 
 The app itself is in Hebrew and right to left. This README is in English.
 
