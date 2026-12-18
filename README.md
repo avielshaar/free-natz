@@ -1,13 +1,14 @@
 # מד נת"צ — Free-Natz
 
 אפליקציית ווב (PWA) שבודקת לפי המיקום והשעה אם מותר לך לנסוע בנת"צ הקרוב. חיה ב:
-- https://free-natz.surge.sh
+- https://free-natz.surge.sh  (הכתובת הראשית)
 - https://natz-lane-aviel.surge.sh
+- https://avielshaar.github.io/natz-meter/  (דמו חי מתוך הריפו הזה)
 
 מה יש כאן:
 - src/       קוד האפליקציה (React+TypeScript) וקובץ הנתונים lanes.json (1008 קטעי נת"צ)
 - build.sh   סקריפט הבנייה והפריסה
-- dist/      קבצים סטטיים שהפריסה צריכה (sw.js, manifest)
+- dist/      הבנייה המוכנה של האפליקציה (index.html, app.<build>.js, style.<build>.css, sw.js, manifest.webmanifest) — מקומיט לריפו, ומשם גיטהאב מגיש את הדמו ב-avielshaar.github.io/natz-meter/
 - package.json  תלויות לבנייה
 
 בנייה ופריסה מחדש:
