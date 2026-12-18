@@ -1,2 +1,3 @@
 node_modules/
 cf/token.txt
+dist/
