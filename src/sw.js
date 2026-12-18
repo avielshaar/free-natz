@@ -14,6 +14,6 @@ self.addEventListener('fetch',e=>{
     e.respondWith(fetch(e.request).then(r=>{
       if(r.ok){const cp=r.clone();caches.open(SHELL).then(c=>c.put(e.request,cp));}
       return r;
-    }).catch(()=>caches.match(e.request).then(h=>h||caches.match('/'))));
+    }).catch(()=>caches.match(e.request).then(h=>h||caches.match(new URL('./',self.location).href))));
   }
 });
