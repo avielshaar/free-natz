@@ -1,5 +1,5 @@
 declare const process: any;
-import { evaluate, VEHICLES, laneStateV } from './src/App';
+import { evaluate, VEHICLES, laneStateV, lanesAlongRoute } from './src/App';
 import lanes from './src/lanes.json';
 const L: any[] = lanes as any;
 const kx = (la: number) => 111320 * Math.cos(la * Math.PI / 180), ky = 110574;
@@ -56,3 +56,15 @@ check('simulated pairs found', n > 20);
 check('track matching ranks true lane first >60%', n > 0 && ok1 / n > 0.6);
 if (failures) { console.error(failures + ' check(s) failed'); process.exit(1); }
 console.log('All checks passed.');
+
+// Route sampling regression: a lane near a bend at route point index 1 must be found.
+// The old code sampled every 3rd route point (indices 0 and 3 here), so the bend
+// segment was skipped and this lane was missed.
+const bendRoute: [number, number][] = [[32.0000, 34.7000], [32.0100, 34.7000], [32.0100, 34.7200], [32.0200, 34.7200]];
+const bendLane: any = { n: 'bend-lane', p: [[[32.0102, 34.7050], [32.0102, 34.7150]]], ty: '', wk: [], fr: [], sa: [], k: 1, v: '', c: '', st: 0, au: '' };
+const farLane: any = { n: 'far-lane', p: [[[32.0500, 34.7050], [32.0500, 34.7150]]], ty: '', wk: [], fr: [], sa: [], k: 1, v: '', c: '', st: 0, au: '' };
+const bendHits = lanesAlongRoute(bendRoute, [bendLane, farLane]);
+check('route bend lane found (no 1-in-3 sampling)', bendHits.some(h => h.lane === bendLane));
+check('far lane not matched to route', !bendHits.some(h => h.lane === farLane));
+if (failures) { console.error(failures + ' check(s) failed'); process.exit(1); }
+console.log('Route checks passed.');

@@ -430,6 +430,63 @@ function useMap(pos: Pos | null, day: number, min: number, selected: Lane | null
     return { canvasRef, zoom, recenter, follow, tileFail, centerOn, screenToLatLon, view, autoRotOn, toggleAutoRot };
 }
 
+
+// Lanes within 45 m of a route. Uses every route point (segment-to-segment distance),
+// not a sample: sampling every 3rd point could skip a bend and miss a lane the route
+// actually passes. A coarse grid over route segments keeps this fast on long routes.
+export function lanesAlongRoute(routePts: [number, number][], lanes: Lane[] = LANES): { lane: Lane; d: number }[] {
+    if (!routePts || routePts.length < 2) return [];
+    const MAXD = 45;
+    const lat0 = routePts[0][0];
+    const CELL = 0.005; // ~550 m
+    const grid = new Map<string, number[]>();
+    const cellOf = (la: number, lo: number) => `${Math.floor(la / CELL)},${Math.floor(lo / CELL)}`;
+    for (let i = 0; i + 1 < routePts.length; i++) {
+        const [aLa, aLo] = routePts[i], [bLa, bLo] = routePts[i + 1];
+        const la0 = Math.floor(Math.min(aLa, bLa) / CELL), la1 = Math.floor(Math.max(aLa, bLa) / CELL);
+        const lo0 = Math.floor(Math.min(aLo, bLo) / CELL), lo1 = Math.floor(Math.max(aLo, bLo) / CELL);
+        for (let x = la0; x <= la1; x++) for (let y = lo0; y <= lo1; y++) {
+            const k = `${x},${y}`;
+            const arr = grid.get(k); if (arr) arr.push(i); else grid.set(k, [i]);
+        }
+    }
+    const ptSeg = (px: number, py: number, ax: number, ay: number, bx: number, by: number) => {
+        const dx = bx - ax, dy = by - ay; const len2 = dx * dx + dy * dy;
+        let t = len2 ? ((px - ax) * dx + (py - ay) * dy) / len2 : 0; t = Math.max(0, Math.min(1, t));
+        return Math.hypot(px - (ax + t * dx), py - (ay + t * dy));
+    };
+    const segSeg = (a: number[], b: number[], c: [number, number], d: [number, number]) => {
+        const [ax, ay] = toXY(a[0], a[1], lat0), [bx, by] = toXY(b[0], b[1], lat0);
+        const [cx, cy] = toXY(c[0], c[1], lat0), [dx2, dy2] = toXY(d[0], d[1], lat0);
+        return Math.min(ptSeg(ax, ay, cx, cy, dx2, dy2), ptSeg(bx, by, cx, cy, dx2, dy2), ptSeg(cx, cy, ax, ay, bx, by), ptSeg(dx2, dy2, ax, ay, bx, by));
+    };
+    const padLa = MAXD / 111000, padLo = MAXD / (111000 * Math.max(0.2, Math.cos(lat0 * Math.PI / 180)));
+    const out: { lane: Lane; d: number }[] = [];
+    for (const l of lanes) {
+        let best = Infinity;
+        for (const part of l.p) {
+            for (let i = 0; i + 1 < part.length && best > 0; i++) {
+                const a = part[i], b = part[i + 1];
+                const seen = new Set<number>();
+                const la0 = Math.floor((Math.min(a[0], b[0]) - padLa) / CELL), la1 = Math.floor((Math.max(a[0], b[0]) + padLa) / CELL);
+                const lo0 = Math.floor((Math.min(a[1], b[1]) - padLo) / CELL), lo1 = Math.floor((Math.max(a[1], b[1]) + padLo) / CELL);
+                for (let x = la0; x <= la1; x++) for (let y = lo0; y <= lo1; y++) {
+                    for (const ri of grid.get(`${x},${y}`) ?? []) {
+                        if (seen.has(ri)) continue; seen.add(ri);
+                        const dd = segSeg(a, b, routePts[ri], routePts[ri + 1]);
+                        if (dd < best) best = dd;
+                        if (best <= MAXD) break;
+                    }
+                    if (best <= MAXD) break;
+                }
+            }
+            if (best <= MAXD) break;
+        }
+        if (best <= MAXD) out.push({ lane: l, d: best });
+    }
+    return out;
+}
+
 // ---------- app ----------
 export function App() {
     const [pos, setPos] = useState<Pos | null>(null);
@@ -514,35 +571,7 @@ export function App() {
     const [routeInfo, setRouteInfo] = useState<{ dest: string; km: number; mins: number; pts: [number, number][]; dLat: number; dLon: number } | null>(null);
     const [savedRoutes, setSavedRoutes] = useState<{ dest: string; dLat: number; dLon: number }[]>(() => { try { const v = JSON.parse(ls('bl-saved-routes') || '[]'); return Array.isArray(v) ? v.filter(s => s && typeof s.dest === 'string' && isFinite(s.dLat) && isFinite(s.dLon)) : []; } catch { return []; } });
     const routePts = routeInfo ? routeInfo.pts : null;
-    const routeLanes = useMemo(() => {
-        if (!routePts || routePts.length < 2) return [] as { lane: Lane; d: number }[];
-        let a = 90, b = -90, c = 180, d = -180;
-        for (const [la, lo] of routePts) { a = Math.min(a, la); b = Math.max(b, la); c = Math.min(c, lo); d = Math.max(d, lo); }
-        const pad = 0.004;
-        const smp = routePts.filter((_, i) => i % 3 === 0);
-        const probe = (la: number, lo: number): Pos => ({ lat: la, lon: lo, acc: 0, heading: null, speed: null, manual: true, ts: 0 });
-        const out: { lane: Lane; d: number }[] = [];
-        for (const l of LANES) {
-            const bx = BOX.get(l)!;
-            if (bx[1] < a - pad || bx[0] > b + pad || bx[3] < c - pad || bx[2] > d + pad) continue;
-            let best = Infinity;
-            for (const part of l.p) for (const [la, lo] of part) {
-                const p = probe(la, lo);
-                for (let i = 0; i + 1 < smp.length; i++) {
-                    const [x1, y1] = toXY(smp[i][0], smp[i][1], la); const [x2, y2] = toXY(smp[i + 1][0], smp[i + 1][1], la);
-                    const [px, py] = toXY(la, lo, la);
-                    const dx = x2 - x1, dy = y2 - y1; const len2 = dx * dx + dy * dy;
-                    let t = len2 ? ((px - x1) * dx + (py - y1) * dy) / len2 : 0; t = Math.max(0, Math.min(1, t));
-                    const dd = Math.hypot(px - (x1 + t * dx), py - (y1 + t * dy));
-                    if (dd < best) best = dd;
-                }
-                void p;
-                if (best <= 45) break;
-            }
-            if (best <= 45) out.push({ lane: l, d: best });
-        }
-        return out;
-    }, [routePts]);
+    const routeLanes = useMemo(() => (routePts ? lanesAlongRoute(routePts) : []), [routePts]);
     const routeSet = useMemo(() => (routePts ? new Set(routeLanes.map(x => x.lane)) : null), [routePts, routeLanes]);
     const map = useMap(pos, effDay, effMin, selected, veh, dark, routePts, routeSet, online);
     const runRoute = async (name: string, dLat: number, dLon: number) => {
@@ -564,7 +593,7 @@ export function App() {
     };
     const planRoute = async () => {
         const q = destText.trim();
-        if (!q) return;
+        if (!q) { setDestErr('כתוב יעד כדי להציג מסלול, למשל רחוב, מספר ועיר.'); return; }
         if (!pos) { setDestErr('אין עדיין מיקום. אשר גישה למיקום או סמן נקודה במפה, ונסה שוב.'); return; }
         setDestBusy(true); setDestErr('');
         try {
@@ -654,10 +683,10 @@ export function App() {
                         ) : (
                             <div className="bl-rlanes">
                                 <div className="bl-rlcount">{routeLanes.length} נת"צים לאורך המסלול ({preview ? `${DAY_NAMES[preview.day]} ${fmt(preview.min)}` : 'עכשיו'}):</div>
-                                {routeLanes.slice(0, 6).map(({ lane }) => {
+                                {routeLanes.slice(0, 6).map(({ lane }, ri) => {
                                     const st = laneStateV(lane, effDay, effMin, veh);
                                     return (
-                                        <button key={lane.n} type="button" className="bl-rlane" onClick={() => { setSelected(lane); const c = lane.p[0][Math.floor(lane.p[0].length / 2)]; map.centerOn(c[0], c[1]); }}>
+                                        <button key={`${LANES.indexOf(lane)}-${ri}`} type="button" className="bl-rlane" onClick={() => { setSelected(lane); const c = lane.p[0][Math.floor(lane.p[0].length / 2)]; map.centerOn(c[0], c[1]); }}>
                                             <span className="bl-rdot" style={{ background: (dark ? DCOLORS : COLORS)[st.level] }} />
                                             <span className="bl-rname">{lane.n}</span>
                                         </button>
@@ -666,6 +695,7 @@ export function App() {
                                 {routeLanes.length > 6 && <div className="bl-rmore">ועוד {routeLanes.length - 6} — זום במפה לראות את כולם</div>}
                             </div>
                         )}
+                        {holidayNote() && <div className="bl-hol">{holidayNote()}</div>}
                         <div className="bl-rdisc">מסלול אינפורמטיבי בלבד (OSRM), לא להכוונה בנהיגה.</div>
                     </div>
                 )}
@@ -699,6 +729,7 @@ export function App() {
                         <table className="bl-tbl"><tbody>
                             {rows.map(([lab, w]) => <tr key={lab}><td>{lab}</td><td>{wtxt(w)}</td></tr>)}
                         </tbody></table>
+                        {holidayNote() && <div className="bl-hol">{holidayNote()}</div>}
                         <div className="bl-allowed"><Ic c={IC.bus} size={16} /><span>מורשים בזמן ההגבלה: {vehTxt(selected.v) || 'אף אחד מלבד תחבורה ציבורית'}</span></div>
                         <div className="bl-flags">{selected.c ? 'אכיפה: מצלמה. ' : ''}{selected.st ? 'מתוכנן להתבטל בעתיד.' : ''}{selected.nt ? selected.nt : ''}</div>
                         {(() => {
@@ -763,8 +794,8 @@ export function App() {
                                     <div className="bl-saved">
                                         <div className="bl-saved-t">שמורים (במכשיר בלבד) — לחיצה אחת מציירת:</div>
                                         <div className="bl-schips">
-                                            {savedRoutes.map(s => (
-                                                <span key={s.dest} className="bl-schip">
+                                            {savedRoutes.map((s, si) => (
+                                                <span key={`${s.dest}-${si}`} className="bl-schip">
                                                     <button type="button" className="bl-schip-go" disabled={destBusy} onClick={() => { setDestText(s.dest); runRoute(s.dest, s.dLat, s.dLon); }}>{s.dest}</button>
                                                     <button type="button" className="bl-schip-x" aria-label={`מחק את ${s.dest}`} onClick={() => dropSaved(s.dest)}>✕</button>
                                                 </span>
