@@ -221,3 +221,44 @@ body { background: #e8ecef; font-family: system-ui, -apple-system, "Segoe UI", A
 .bl-schip-go:disabled { opacity: .5; }
 .bl-schip-x { border: 0; background: transparent; color: var(--text3); font-size: 12px; padding: 0 10px; cursor: pointer; }
 .bl-schip-x:hover { color: #c0392b; }
+
+/* ---------- driving mode: automotive instrument style, not a color blob ---------- */
+.bl-drive { position: fixed; inset: 0; z-index: 40; background: #0b0f14; color: #f2f4f7; display: flex; flex-direction: column; padding: calc(14px + env(safe-area-inset-top)) 20px calc(18px + env(safe-area-inset-bottom)); box-sizing: border-box; }
+.bl-drive-top { display: flex; justify-content: space-between; align-items: center; color: #98a2b3; font-size: 15px; font-weight: 600; letter-spacing: .02em; }
+.bl-drive-brand { display: inline-flex; gap: 8px; align-items: center; }
+.bl-drive-clock { font-variant-numeric: tabular-nums; font-size: 17px; color: #d0d5dd; }
+.bl-drive-main { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; gap: 14px; }
+.bl-drive-icon { width: 104px; height: 104px; border-radius: 50%; display: flex; align-items: center; justify-content: center; border: 2px solid #2a3442; background: #121922; }
+.bl-drive[data-level="active"] .bl-drive-icon { color: #f97066; border-color: rgba(249,112,102,.55); box-shadow: 0 0 0 6px rgba(249,112,102,.08), 0 0 34px rgba(249,112,102,.18); }
+.bl-drive[data-level="inactive"] .bl-drive-icon { color: #32d583; border-color: rgba(50,213,131,.55); box-shadow: 0 0 0 6px rgba(50,213,131,.08), 0 0 34px rgba(50,213,131,.16); }
+.bl-drive[data-level="unknown"] .bl-drive-icon, .bl-drive[data-level="none"] .bl-drive-icon { color: #98a2b3; }
+.bl-drive-status { font-size: clamp(34px, 9vw, 52px); font-weight: 800; line-height: 1.15; letter-spacing: -.01em; }
+.bl-drive[data-level="active"] .bl-drive-status { color: #fda29b; }
+.bl-drive[data-level="inactive"] .bl-drive-status { color: #6ce9a6; }
+.bl-drive-lane { font-size: 19px; color: #d0d5dd; max-width: 34ch; line-height: 1.45; }
+.bl-drive-change { display: inline-flex; gap: 7px; align-items: center; font-size: 16px; color: #98a2b3; border: 1px solid #2a3442; border-radius: 999px; padding: 7px 14px; background: #121922; }
+.bl-drive-hol { font-size: 14px; color: #fdb022; }
+.bl-drive-stats { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 10px; margin-bottom: 14px; }
+.bl-drive-stat { background: #121922; border: 1px solid #2a3442; border-radius: 16px; padding: 12px 8px; text-align: center; display: flex; flex-direction: column; gap: 3px; }
+.bl-drive-stat b { font-size: 21px; font-variant-numeric: tabular-nums; }
+.bl-drive-stat small { color: #98a2b3; font-size: 12.5px; }
+.bl-drive-actions { display: flex; gap: 10px; }
+.bl-drive-btn { flex: 1; display: inline-flex; gap: 9px; align-items: center; justify-content: center; background: #121922; color: #d0d5dd; border: 1px solid #2a3442; border-radius: 16px; padding: 16px 10px; font-size: 16px; font-weight: 600; cursor: pointer; font-family: inherit; }
+.bl-drive-btn.on { color: #6ce9a6; border-color: rgba(50,213,131,.5); }
+.bl-drive-btn.exit { color: #f2f4f7; background: #1b2534; }
+
+/* ---------- search + pre-close ---------- */
+.bl-preclose { margin-top: 8px; background: rgba(247,144,9,.14); border: 1px solid rgba(247,144,9,.5); color: inherit; border-radius: 12px; padding: 9px 12px; font-weight: 700; font-size: 14.5px; line-height: 1.45; }
+.bl-drive-preclose { background: rgba(247,144,9,.16); border: 1px solid rgba(253,176,34,.6); color: #fec84b; border-radius: 14px; padding: 12px 16px; font-weight: 700; font-size: 17px; line-height: 1.45; max-width: 36ch; }
+.bl-search { max-height: min(78vh, 640px); display: flex; flex-direction: column; }
+.bl-sresults { overflow-y: auto; display: flex; flex-direction: column; gap: 6px; margin-top: 10px; }
+.bl-sresult { display: flex; gap: 10px; align-items: flex-start; text-align: right; background: var(--soft); border: 1px solid var(--line-soft); border-radius: 14px; padding: 11px 12px; cursor: pointer; font-family: inherit; color: var(--text); }
+.bl-sresult .bl-rdot { margin-top: 5px; flex: none; }
+.bl-sresult-t { display: flex; flex-direction: column; gap: 3px; }
+.bl-sresult-t b { font-size: 15px; line-height: 1.35; }
+.bl-sresult-t small { color: var(--text2); font-size: 13px; line-height: 1.45; }
+
+/* ---------- trust / vehicle icons ---------- */
+.bl-unverified { display: flex; gap: 8px; align-items: flex-start; margin-top: 10px; background: rgba(247,144,9,.13); border: 1px solid rgba(247,144,9,.45); border-radius: 12px; padding: 9px 12px; font-size: 13.5px; font-weight: 600; line-height: 1.45; }
+.bl-vehicons { display: inline-flex; gap: 5px; align-items: center; }
+.bl-vehicon { display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 30px; border-radius: 9px; background: var(--soft); border: 1px solid var(--line-soft); color: var(--text2); }

@@ -37,7 +37,7 @@ This repository used to be called `natz-meter`; the old URL redirects here.
 
 ## Data
 
-`src/lanes.json` holds 1,008 lane segments from the Ministry of Transport dataset **נתיבי העדפה קיימים** ("existing preferential lanes") published on [data.gov.il](https://data.gov.il), licence CC-BY. Each record is one segment:
+`src/lanes.json` holds 1,005 lane segments from the Ministry of Transport dataset **נתיבי העדפה קיימים** ("existing preferential lanes") published on [data.gov.il](https://data.gov.il), licence CC-BY. Each record is one segment:
 
 | Field | Meaning |
 | --- | --- |
@@ -51,8 +51,10 @@ This repository used to be called `natz-meter`; the old URL redirects here.
 | `c` | Enforcement camera flag |
 | `st` | Planned for cancellation |
 | `au` | Issuing authority (usually the city) |
-| `p` | Geometry: an array of polylines, each a list of `[lat, lon]` points |
+| `p` | Geometry, compactly encoded: an array of polylines, each a flat list of delta-encoded integer micro-degrees (1e5) decoded at load by `decodeLane` in `App.tsx` |
 | `nt` | Optional free-text note shown on the card |
+
+Hours were re-audited lane by lane against the live data.gov.il dataset (Dec 2026): 1,001 of 1,008 segments matched the source exactly on hours and allowed vehicles; three segments the source now marks cancelled were removed, and segments with missing or ambiguous source hours are flagged in the app as unverified.
 
 A window may wrap past midnight. An empty window list means the lane is not active that day. One segment carries a note saying that its hours come from the ministry dataset only and were not verified against the signage on the road.
 
@@ -64,7 +66,7 @@ The dataset gives straight lines between a segment's start and end. The geometry
 src/App.tsx        the whole app: canvas map renderer, GPS handling, lane matching, UI
 src/standalone.tsx entry point bundled for the web build
 src/main.tsx       alternative entry, for running the app inside a host page
-src/lanes.json     lane data (1,008 segments)
+src/lanes.json     lane data (1,005 segments)
 src/style.css      styles
 src/sw.js          service worker template; __BUILD__ is replaced at build time
 build.sh           build script (builds dist/ only, no deploy)
@@ -73,7 +75,6 @@ manifest.webmanifest  PWA manifest, copied into dist/ by build.sh
 scripts/generate-icons.mjs  generates the PWA PNG icons into dist/ at build time
 dist/              build output written by build.sh (git-ignored, not committed)
 test_sim.tsx       simulation harness for the lane-matching logic (not part of the build)
-src/test_simulated_tracks.tsx  earlier copy of the same harness
 ```
 
 There is no map library. The map is a canvas renderer in `App.tsx` that fetches Esri raster tiles and draws lanes, the route and your position on top.

@@ -1,7 +1,6 @@
 declare const process: any;
-import { evaluate, VEHICLES, laneStateV, lanesAlongRoute } from './src/App';
-import lanes from './src/lanes.json';
-const L: any[] = lanes as any;
+import { evaluate, VEHICLES, laneStateV, lanesAlongRoute, LANES, alertTransition, preCloseWarning, nextChangeMins, searchLanes } from './src/App';
+const L: any[] = LANES as any;
 const kx = (la: number) => 111320 * Math.cos(la * Math.PI / 180), ky = 110574;
 function rnd() { let s = 12345; return () => (s = (s * 1664525 + 1013904223) % 4294967296) / 4294967296; }
 const R = rnd(); const gauss = () => Math.sqrt(-2 * Math.log(R() + 1e-9)) * Math.cos(2 * Math.PI * R());
@@ -68,3 +67,16 @@ check('route bend lane found (no 1-in-3 sampling)', bendHits.some(h => h.lane ==
 check('far lane not matched to route', !bendHits.some(h => h.lane === farLane));
 if (failures) { console.error(failures + ' check(s) failed'); process.exit(1); }
 console.log('Route checks passed.');
+
+// --- upgrade checks: alerts, pre-close, search, decoded data ---
+check('decoded lanes have geometry', L.every((l: any) => l.p.length && l.p[0].length >= 2 && Math.abs(l.p[0][0][0]) > 29 && Math.abs(l.p[0][0][0]) < 34));
+check('alert only on allowed<->forbidden flips', alertTransition('inactive', 'active') === 'forbidden' && alertTransition('active', 'inactive') === 'allowed' && alertTransition('unknown', 'active') === null && alertTransition('active', 'unknown') === null && alertTransition('none', 'inactive') === null);
+check('pre-close only when allowed and <=5min', preCloseWarning('inactive', 5) && preCloseWarning('inactive', 1) && !preCloseWarning('inactive', 6) && !preCloseWarning('active', 3) && !preCloseWarning('inactive', null));
+const wkLane: any = { n: 'x', p: [[[32, 34.7], [32.01, 34.7]]], ty: '', wk: [[420, 600]], fr: [], sa: [], k: 1, v: '', c: '', st: 0, au: '' };
+check('nextChangeMins before window', nextChangeMins(wkLane, 1, 415) === 5);
+check('nextChangeMins inside window', nextChangeMins(wkLane, 1, 500) === 100);
+check('search finds street lanes', searchLanes('אבן גבירול').length > 0 && searchLanes('אבן גבירול').every((l: any) => l.n.includes('אבן גבירול')));
+check('search empty for nonsense', searchLanes('זזזזזז').length === 0);
+check('search needs 2+ chars', searchLanes('א').length === 0);
+if (failures) { console.error(failures + ' check(s) failed'); process.exit(1); }
+console.log('Upgrade checks passed.');

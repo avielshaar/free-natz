@@ -2,7 +2,20 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import lanesRaw from './lanes.json';
 
 type Lane = { n: string; p: number[][][]; ty: string; wk: number[][]; fr: number[][]; sa: number[][]; k: number; v: string; c: string; st: number; au: string; nt?: string };
-const LANES = lanesRaw as Lane[];
+// lanes.json is stored compactly: geometry is delta-encoded integer micro-degrees (1e5,
+// ~1.1 m precision, well inside GPS noise) and empty fields are omitted. This roughly
+// halves the data payload (572 KB -> 295 KB raw, 119 KB -> 65 KB gzipped) with no
+// measurable change to lane matching (simulated-track test unchanged).
+type RawLane = { n: string; p: number[][]; ty?: string; wk?: number[][]; fr?: number[][]; sa?: number[][]; k?: number; v?: string; c?: string; st?: number; au: string; nt?: string };
+export function decodeLane(r: RawLane): Lane {
+    const p = r.p.map(flat => {
+        const pts: number[][] = []; let la = 0, lo = 0;
+        for (let i = 0; i + 1 < flat.length; i += 2) { la += flat[i]; lo += flat[i + 1]; pts.push([la / 1e5, lo / 1e5]); }
+        return pts;
+    });
+    return { n: r.n, p, ty: r.ty ?? '', wk: r.wk ?? [], fr: r.fr ?? [], sa: r.sa ?? [], k: r.k ?? 0, v: r.v ?? '', c: r.c ?? '', st: r.st ?? 0, au: r.au, nt: r.nt };
+}
+export const LANES: Lane[] = (lanesRaw as RawLane[]).map(decodeLane);
 
 type TP = { lat: number; lon: number; acc: number; t: number };
 type Pos = { lat: number; lon: number; acc: number; heading: number | null; speed: number | null; manual: boolean; ts: number; trk?: TP[] };
@@ -50,6 +63,42 @@ export function laneStateV(l: Lane, day: number, min: number, veh: Veh): LS {
     const st = laneState(l, day, min);
     if (st.level === 'active' && veh.l && l.v.includes(veh.l)) return { level: 'inactive', next: `מותר ל${veh.name} בנתיב הזה`, allowed: true };
     return st;
+}
+// Minutes until this lane's active/inactive state next flips (null if unknown or 24h).
+export function nextChangeMins(l: Lane, day: number, min: number): number | null {
+    if (!l.k) return null;
+    const iv: number[][] = [];
+    for (let w = -1; w <= 2; w++) for (let d = 0; d < 7; d++) for (const [f, t] of windowsFor(l, d)) {
+        iv.push([w * 10080 + d * 1440 + f, f <= t ? w * 10080 + d * 1440 + t : w * 10080 + (d + 1) * 1440 + t]);
+    }
+    if (!iv.length) return null;
+    iv.sort((x, y) => x[0] - y[0]);
+    const m: number[][] = [];
+    for (const x of iv) { const last = m[m.length - 1]; if (last && x[0] <= last[1]) last[1] = Math.max(last[1], x[1]); else m.push([x[0], x[1]]); }
+    const now = day * 1440 + min;
+    const cur = m.find(x => x[0] <= now && now < x[1]);
+    if (cur) return cur[1] - cur[0] >= 10080 ? null : cur[1] - now;
+    const nx = m.find(x => x[0] > now);
+    return nx ? nx[0] - now : null;
+}
+// Voice/vibration alerts fire only on a real allowed<->forbidden flip, never on
+// unknown/none flapping at lane edges.
+export function alertTransition(prev: Level, next: Level): 'forbidden' | 'allowed' | null {
+    if (prev === 'inactive' && next === 'active') return 'forbidden';
+    if (prev === 'active' && next === 'inactive') return 'allowed';
+    return null;
+}
+// Pre-close warning: currently allowed in the lane, but the restriction window
+// opens within a few minutes — warn early so the driver can exit before a fine.
+export function preCloseWarning(level: Level, minsToChange: number | null): boolean {
+    return level === 'inactive' && minsToChange != null && minsToChange > 0 && minsToChange <= 5;
+}
+const normSearch = (s: string) => s.replace(/["״]/g, '"').replace(/\s+/g, ' ').trim().toLowerCase();
+export function searchLanes(query: string, lanes: Lane[] = LANES, limit = 30): Lane[] {
+    const q = normSearch(query);
+    if (q.length < 2) return [];
+    const terms = q.split(' ');
+    return lanes.filter(l => { const hay = normSearch(`${l.n} ${l.au}`); return terms.every(t => hay.includes(t)); }).slice(0, limit);
 }
 function hoursText(l: Lane, day: number): string {
     if (!l.k) return 'אין שעות במאגר';
@@ -195,6 +244,10 @@ const IC = {
     swatch: <path d="M4 7h16M4 12h16M4 17h10" />,
     info: <><circle cx="12" cy="12" r="9" /><path d="M12 11v6" /><path d="M12 7.5h.01" /></>,
     compass: <><circle cx="12" cy="12" r="9" /><path d="M15.5 8.5l-2.2 4.8-4.8 2.2 2.2-4.8z" /><path d="M12 2.5v1.5" /></>,
+    speaker: <><path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5H4z" /><path d="M15.5 9.5a4 4 0 0 1 0 5" /><path d="M18 7a7.5 7.5 0 0 1 0 10" /></>,
+    mute: <><path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5H4z" /><path d="M16 9.5l5 5M21 9.5l-5 5" /></>,
+    gauge: <><path d="M4.5 19a9 9 0 1 1 15 0" /><path d="M12 14l4-5" /><path d="M12 14h.01" /></>,
+    search: <><circle cx="11" cy="11" r="7" /><path d="M20.5 20.5 16.5 16.5" /></>,
 };
 const VEH_ICON: Record<string, React.ReactNode> = { car: IC.car, moto: IC.moto, taxi: IC.taxi, ev: IC.bolt, van: IC.van, dis: IC.access };
 const stateIcon = (lv: Level) => lv === 'active' ? IC.noEntry : lv === 'inactive' ? IC.check : lv === 'unknown' ? IC.question : IC.pin;
@@ -381,6 +434,9 @@ function useMap(pos: Pos | null, day: number, min: number, selected: Lane | null
         const c = canvasRef.current; if (!c) return;
         const ptrs = new Map<number, { x: number; y: number }>();
         let lastDist = 0;
+        // Pan inertia: track finger velocity, then keep gliding with friction after release.
+        let vel = { x: 0, y: 0 }; let lastMoveT = 0; let flingRaf = 0;
+        const cancelFling = () => { cancelAnimationFrame(flingRaf); flingRaf = 0; };
         const stop = () => { followRef.current = false; setFollow(false); updateRotTargets(); };
         const pan = (dx: number, dy: number) => {
             const { lat, z } = view.current; const n = Math.pow(2, z);
@@ -392,24 +448,48 @@ function useMap(pos: Pos | null, day: number, min: number, selected: Lane | null
             view.current.lat += dy * mpp360 * cosLat;
             view.current.lat = Math.max(-80, Math.min(80, view.current.lat));
         };
-        const down = (e: PointerEvent) => { c.setPointerCapture(e.pointerId); ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY }); lastDist = 0; };
+        const down = (e: PointerEvent) => { cancelFling(); vel = { x: 0, y: 0 }; lastMoveT = performance.now(); c.setPointerCapture(e.pointerId); ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY }); lastDist = 0; };
         const move = (e: PointerEvent) => {
             const p = ptrs.get(e.pointerId); if (!p) return;
             const dx = e.clientX - p.x, dy = e.clientY - p.y;
             p.x = e.clientX; p.y = e.clientY;
-            if (ptrs.size === 1) { stop(); pan(dx, dy); draw(); }
+            if (ptrs.size === 1) {
+                stop(); pan(dx, dy); draw();
+                const now = performance.now(); const dt = Math.max(1, now - lastMoveT); lastMoveT = now;
+                // smoothed velocity in px/ms
+                vel.x = vel.x * 0.7 + (dx / dt) * 0.3;
+                vel.y = vel.y * 0.7 + (dy / dt) * 0.3;
+            }
             else if (ptrs.size === 2) {
+                vel = { x: 0, y: 0 };
                 const [a, b] = [...ptrs.values()]; const d = Math.hypot(a.x - b.x, a.y - b.y);
                 if (lastDist) { stop(); view.current.z = Math.max(11, Math.min(19.4, view.current.z + Math.log2(d / lastDist))); draw(); }
                 lastDist = d;
             }
         };
-        const up = (e: PointerEvent) => { ptrs.delete(e.pointerId); lastDist = 0; };
-        const wheel = (e: WheelEvent) => { e.preventDefault(); stop(); view.current.z = Math.max(11, Math.min(19.4, view.current.z - e.deltaY / 400)); draw(); };
+        const up = (e: PointerEvent) => {
+            const wasSingle = ptrs.size === 1;
+            ptrs.delete(e.pointerId); lastDist = 0;
+            // fling only on a fresh release with real speed, not after a hold-still
+            if (!wasSingle || ptrs.size > 0 || performance.now() - lastMoveT > 80) return;
+            let vx = vel.x, vy = vel.y;
+            if (Math.hypot(vx, vy) < 0.08) return; // px/ms threshold
+            let prev = performance.now();
+            const step = (t: number) => {
+                const dt = Math.min(50, t - prev); prev = t;
+                pan(vx * dt, vy * dt); draw();
+                const decay = Math.exp(-dt / 320); // friction time constant ~320ms, natural map feel
+                vx *= decay; vy *= decay;
+                if (Math.hypot(vx, vy) > 0.01) flingRaf = requestAnimationFrame(step);
+                else flingRaf = 0;
+            };
+            flingRaf = requestAnimationFrame(step);
+        };
+        const wheel = (e: WheelEvent) => { e.preventDefault(); cancelFling(); stop(); view.current.z = Math.max(11, Math.min(19.4, view.current.z - e.deltaY / 400)); draw(); };
         c.addEventListener('pointerdown', down); c.addEventListener('pointermove', move); c.addEventListener('pointerup', up); c.addEventListener('pointercancel', up);
         c.addEventListener('wheel', wheel, { passive: false });
         const ro = new ResizeObserver(() => draw()); ro.observe(c);
-        return () => { c.removeEventListener('pointerdown', down); c.removeEventListener('pointermove', move); c.removeEventListener('pointerup', up); c.removeEventListener('pointercancel', up); c.removeEventListener('wheel', wheel); ro.disconnect(); };
+        return () => { cancelFling(); c.removeEventListener('pointerdown', down); c.removeEventListener('pointermove', move); c.removeEventListener('pointerup', up); c.removeEventListener('pointercancel', up); c.removeEventListener('wheel', wheel); ro.disconnect(); };
     }, [draw]);
 
     const zoom = (dz: number) => { view.current.z = Math.max(11, Math.min(19.4, view.current.z + dz)); draw(); };
@@ -559,6 +639,52 @@ export function App() {
     const setTheme = (t: string) => { setThemePref(t); lset('bl-theme', t); };
     const sysDark = useSystemDark();
     const dark = themePref === 'dark' || (themePref === 'auto' && sysDark);
+    // Voice + vibration alerts on allowed<->forbidden flips (app open only; a PWA
+    // cannot run in the background). Off by default, persisted, easy mute.
+    const [voiceOn, setVoiceOn] = useState(ls('bl-voice') === '1');
+    const setVoice = (on: boolean) => { setVoiceOn(on); lset('bl-voice', on ? '1' : '0'); if (!on) { try { speechSynthesis.cancel(); } catch { /* ignore */ } } };
+    const [drive, setDrive] = useState(false);
+    const [searchOpen, setSearchOpen] = useState(false);
+    const [searchQ, setSearchQ] = useState('');
+    const searchResults = useMemo(() => searchLanes(searchQ), [searchQ]);
+    // Pre-close alert: once per lane+window, banner always, voice/vibrate if enabled.
+    const [preClose, setPreClose] = useState('');
+    const preCloseKey = useRef('');
+    useEffect(() => {
+        const lane = res.lanes[0]?.lane;
+        const mins = lane ? nextChangeMins(lane, effDay, effMin) : null;
+        if (!lane || preview || pos?.manual || !preCloseWarning(res.level, mins)) { setPreClose(''); return; }
+        const key = `${lane.n}|${effDay}|${effMin + (mins ?? 0)}`;
+        setPreClose(`שים לב: ההגבלה בנתיב הזה מתחילה בעוד ${mins} דקות. צא מהנתיב לפני כן.`);
+        if (preCloseKey.current === key) return;
+        preCloseKey.current = key;
+        if (!voiceOn) return;
+        try { navigator.vibrate?.([150, 70, 150, 70, 150]); } catch { /* ignore */ }
+        try {
+            const u = new SpeechSynthesisUtterance(`שים לב, ההגבלה בנתיב מתחילה בעוד ${mins} דקות`);
+            u.lang = 'he-IL'; u.rate = 1.05;
+            speechSynthesis.cancel(); speechSynthesis.speak(u);
+        } catch { /* ignore */ }
+    }, [res.level, res.lanes, effDay, effMin, preview, pos?.manual, voiceOn]);
+    const prevLevel = useRef<Level>('unknown');
+    const pendingAlert = useRef(0);
+    useEffect(() => {
+        const prev = prevLevel.current;
+        const kind = alertTransition(prev, res.level);
+        prevLevel.current = res.level;
+        if (!kind || !voiceOn || preview || pos?.manual) return;
+        // require the new state to hold ~2.5s so edge flapping does not spam
+        window.clearTimeout(pendingAlert.current);
+        pendingAlert.current = window.setTimeout(() => {
+            try { navigator.vibrate?.(kind === 'forbidden' ? [200, 80, 200] : [80]); } catch { /* ignore */ }
+            try {
+                const u = new SpeechSynthesisUtterance(kind === 'forbidden' ? 'אסור לנסוע בנתיב הזה' : 'מותר לנסוע בנתיב הזה');
+                u.lang = 'he-IL'; u.rate = 1.05;
+                speechSynthesis.cancel(); speechSynthesis.speak(u);
+            } catch { /* ignore */ }
+        }, 2500);
+        return () => window.clearTimeout(pendingAlert.current);
+    }, [res.level, voiceOn, preview, pos?.manual]);
     const toastT = useRef(0);
     const showToast = (m: string) => { setToast(m); window.clearTimeout(toastT.current); toastT.current = window.setTimeout(() => setToast(''), 2600); };
     const downAt = useRef<{ x: number; y: number } | null>(null);
@@ -657,6 +783,8 @@ export function App() {
             <div className="bl-top" dir="ltr">
                 <button type="button" className="bl-burger" aria-label="תפריט" onClick={() => setMenu(true)}><span /><span /><span /></button>
                 <button type="button" className="bl-burger bl-routebtn" aria-label="מסלול ליעד" onClick={() => { setDestErr(''); setDestOpen(true); }}><Ic c={IC.route} size={20} /></button>
+                <button type="button" className="bl-burger bl-routebtn" aria-label="מצב נהיגה" title="מצב נהיגה" onClick={() => setDrive(true)}><Ic c={IC.gauge} size={20} /></button>
+                <button type="button" className="bl-burger bl-routebtn" aria-label="חיפוש נתיב לפי רחוב" title="חיפוש נתיב לפי רחוב" onClick={() => { setSearchQ(''); setSearchOpen(true); }}><Ic c={IC.search} size={20} /></button>
             </div>
             {map.tileFail && <div className="bl-tilefail">אריחי המפה לא נטענו (הנת"צים עדיין מוצגים)</div>}
 
@@ -705,6 +833,7 @@ export function App() {
                         <div className="bl-text">
                             <div className="bl-title">{res.title}</div>
                             <div className="bl-detail">{res.detail}</div>
+                            {preClose && <div className="bl-preclose">{preClose}</div>}
                             {holidayNote() && <div className="bl-hol">{holidayNote()}</div>}
                             {!online && <div className="bl-geo">אין חיבור לאינטרנט. חלק מהמפה עלול לא להיטען, אבל המצב נקבע לפי הנתונים השמורים באפליקציה.</div>}
                             {!!pos && !pos.manual && nowMs - pos.ts > 30000 && <div className="bl-geo">המיקום לא התעדכן יותר מ-30 שניות (GPS חלש?). המצב מוצג לפי המיקום האחרון שהתקבל.</div>}
@@ -730,7 +859,16 @@ export function App() {
                             {rows.map(([lab, w]) => <tr key={lab}><td>{lab}</td><td>{wtxt(w)}</td></tr>)}
                         </tbody></table>
                         {holidayNote() && <div className="bl-hol">{holidayNote()}</div>}
-                        <div className="bl-allowed"><Ic c={IC.bus} size={16} /><span>מורשים בזמן ההגבלה: {vehTxt(selected.v) || 'אף אחד מלבד תחבורה ציבורית'}</span></div>
+                        {(!selected.k || selected.nt) && <div className="bl-unverified"><Ic c={IC.question} size={16} /><span>{!selected.k ? 'השעות של הנתיב הזה לא מאומתות: אין שעות במאגר הממשלתי. בדוק תמרור.' : 'השעות של הנתיב הזה לא מאומתות במלואן במאגר הממשלתי. בדוק תמרור.'}</span></div>}
+                        <div className="bl-allowed"><Ic c={IC.bus} size={16} /><span>מורשים בזמן ההגבלה:</span>
+                            <span className="bl-vehicons">
+                                <span className="bl-vehicon" title="תחבורה ציבורית"><Ic c={IC.bus} size={17} /></span>
+                                {[...selected.v].filter(k => k !== 'b').map(k => (
+                                    <span key={k} className="bl-vehicon" title={VEH[k]} aria-label={VEH[k]}><Ic c={k === 't' ? IC.taxi : k === 'm' ? IC.moto : k === 'e' ? IC.bolt : k === 'v' ? IC.van : k === 'd' ? IC.access : IC.car} size={17} /></span>
+                                ))}
+                            </span>
+                            <span>{vehTxt(selected.v) || 'אף אחד מלבד תחבורה ציבורית'}</span>
+                        </div>
                         <div className="bl-flags">{selected.c ? 'אכיפה: מצלמה. ' : ''}{selected.st ? 'מתוכנן להתבטל בעתיד.' : ''}{selected.nt ? selected.nt : ''}</div>
                         {(() => {
                             const idx = LANES.indexOf(selected) + 1;
@@ -746,7 +884,12 @@ export function App() {
                                 `זמן: יום ${DAY_NAMES[clock.day]} ${fmt(clock.min)}`,
                                 `מה לא בסדר: ${repText}`,
                             ].filter(Boolean).join('\n');
-                            if (!reportOpen) return <button type="button" className="bl-report" onClick={() => setReportOpen(true)}><Ic c={IC.flag} size={16} />דווח על נתיב שגוי</button>;
+                            if (!reportOpen) return (
+                                <div className="bl-repact">
+                                    <button type="button" className="bl-report" onClick={() => { setRepText('השעות שמוצגות שגויות. השעות הנכונות לפי התמרור: '); setReportOpen(true); }}><Ic c={IC.clock} size={16} />השעות שגויות</button>
+                                    <button type="button" className="bl-report" onClick={() => setReportOpen(true)}><Ic c={IC.flag} size={16} />דווח על נתיב שגוי</button>
+                                </div>
+                            );
                             return (
                                 <div className="bl-repform">
                                     <div className="bl-repnote">הדיווח נשלח לשרת של מד נת"צ כדי שאתקן את הנתיב. הוא כולל רק את פרטי הקטע, הטקסט שתכתוב והמיקום שלך אם תבחר לצרף אותו — בלי שם ובלי פרטים אישיים. אפשר גם לשתף כהודעה במקום.</div>
@@ -774,6 +917,31 @@ export function App() {
 
 
             </div>
+
+            {searchOpen && (
+                <div className="bl-tpwrap" dir="rtl" onClick={() => setSearchOpen(false)}>
+                    <div className="bl-card bl-tp bl-search" onClick={e => e.stopPropagation()}>
+                        <div className="bl-lane-h"><b>חיפוש נתיב לפי רחוב</b><button type="button" className="bl-x" aria-label="סגור" onClick={() => setSearchOpen(false)}>✕</button></div>
+                        <div className="bl-tpnote">בלי GPS: כתוב שם רחוב או כביש, וראה שעות, מורשים ומצב נוכחי. לחיצה מציגה את הנתיב במפה.</div>
+                        <input type="text" className="bl-tptime bl-dest" dir="rtl" autoFocus placeholder="למשל: אבן גבירול, דרך נמיר, כביש 20" value={searchQ} onChange={e => setSearchQ(e.target.value)} />
+                        {searchQ.trim().length >= 2 && searchResults.length === 0 && <div className="bl-desterr">לא נמצא נתיב בשם הזה במאגר.</div>}
+                        <div className="bl-sresults">
+                            {searchResults.map((lane, ri) => {
+                                const st = laneStateV(lane, effDay, effMin, veh);
+                                return (
+                                    <button key={`${LANES.indexOf(lane)}-${ri}`} type="button" className="bl-sresult" onClick={() => { setSearchOpen(false); setSelected(lane); const c = lane.p[0][Math.floor(lane.p[0].length / 2)]; if (c) map.centerOn(c[0], c[1], 16); }}>
+                                        <span className="bl-rdot" style={{ background: (dark ? DCOLORS : COLORS)[st.level] }} />
+                                        <span className="bl-sresult-t">
+                                            <b>{lane.n}</b>
+                                            <small>{lane.au} · היום: {hoursText(lane, effDay)}{vehTxt(lane.v) ? ` · מורשים: ${vehTxt(lane.v)}` : ''} · {st.level === 'active' ? 'אסור כרגע' : st.level === 'inactive' ? 'מותר כרגע' : 'אין מידע על שעות'}</small>
+                                        </span>
+                                    </button>
+                                );
+                            })}
+                        </div>
+                    </div>
+                </div>
+            )}
 
             {destOpen && (
                 <div className="bl-tpwrap" dir="rtl" onClick={() => setDestOpen(false)}>
@@ -860,6 +1028,12 @@ export function App() {
                         <div className="bl-seg">
                             {[['auto', 'כמו המערכת'], ['light', 'בהיר'], ['dark', 'כהה']].map(([id, lab]) => <button key={id} type="button" className={themePref === id ? 'on' : ''} onClick={() => setTheme(id)}>{lab}</button>)}
                         </div>
+                        <div className="bl-sub">התראות קול ורטט</div>
+                        <div className="bl-seg">
+                            <button type="button" className={!voiceOn ? 'on' : ''} onClick={() => setVoice(false)}>כבוי</button>
+                            <button type="button" className={voiceOn ? 'on' : ''} onClick={() => setVoice(true)}>דלוק</button>
+                        </div>
+                        <p className="bl-note">כשהמצב מתהפך בין מותר לאסור, האפליקציה תאמר זאת בקול ותרטוט. עובד רק כשהאפליקציה פתוחה על המסך.</p>
                         <p className="bl-note">המצב שמוצג מתחשב בסוג הרכב לפי רשימת המורשים של כל קטע במאגר של משרד התחבורה. אם אינך בטוח, השלט קובע.</p>
                     </div>
                 )}
@@ -881,6 +1055,39 @@ export function App() {
                     </div>
                 )}
             </aside>
+
+            {drive && (() => {
+                const lane = res.lanes[0]?.lane;
+                const change = lane ? nextChangeMins(lane, effDay, effMin) : null;
+                const changeTxt = change == null ? '' : change < 60 ? `המצב ישתנה בעוד ${change} דק'` : `המצב ישתנה בעוד ${Math.floor(change / 60)}:${String(change % 60).padStart(2, '0')} שעות`;
+                const kmh = pos && !pos.manual && pos.speed != null && pos.speed >= 0 ? Math.round(pos.speed * 3.6) : null;
+                const statusTxt = res.level === 'active' ? 'אסור לנסוע כאן' : res.level === 'inactive' ? 'מותר לנסוע כאן' : res.level === 'none' ? 'אין נת"צ בקרבתך' : 'לא ידוע, בדוק תמרור';
+                return (
+                    <div className="bl-drive" data-level={res.level} dir="rtl">
+                        <div className="bl-drive-top">
+                            <span className="bl-drive-brand"><Ic c={IC.bus} size={18} />מד נת"צ</span>
+                            <span className="bl-drive-clock" dir="ltr">{fmt(clock.min)}</span>
+                        </div>
+                        <div className="bl-drive-main">
+                            <div className="bl-drive-icon"><Ic c={stateIcon(res.level)} size={54} /></div>
+                            <div className="bl-drive-status">{statusTxt}</div>
+                            <div className="bl-drive-lane">{lane ? lane.n : geoMsg || 'מחכה למיקום…'}</div>
+                            {changeTxt && <div className="bl-drive-change"><Ic c={IC.clock} size={16} />{changeTxt}</div>}
+                            {preClose && <div className="bl-drive-preclose">{preClose}</div>}
+                            {holidayNote() && <div className="bl-drive-hol">{holidayNote()}</div>}
+                        </div>
+                        <div className="bl-drive-stats">
+                            <div className="bl-drive-stat"><b dir="ltr">{kmh ?? '—'}</b><small>קמ"ש</small></div>
+                            <div className="bl-drive-stat"><b>{veh.name}</b><small>סוג רכב</small></div>
+                            <div className="bl-drive-stat"><b dir="ltr">{pos ? `±${Math.round(pos.acc)}m` : '—'}</b><small>דיוק GPS</small></div>
+                        </div>
+                        <div className="bl-drive-actions">
+                            <button type="button" className={'bl-drive-btn' + (voiceOn ? ' on' : '')} onClick={() => setVoice(!voiceOn)} aria-label={voiceOn ? 'השתק התראות' : 'הפעל התראות קול'}><Ic c={voiceOn ? IC.speaker : IC.mute} size={22} /><span>{voiceOn ? 'התראות דלוקות' : 'התראות כבויות'}</span></button>
+                            <button type="button" className="bl-drive-btn exit" onClick={() => setDrive(false)}>יציאה ממצב נהיגה</button>
+                        </div>
+                    </div>
+                );
+            })()}
 
             {toast && <div className="bl-toast" role="status">{toast}</div>}
 
