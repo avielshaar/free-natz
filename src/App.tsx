@@ -1,21 +1,28 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import lanesRaw from './lanes.json';
 
-type Lane = { n: string; p: number[][][]; ty: string; wk: number[][]; fr: number[][]; sa: number[][]; k: number; v: string; c: string; st: number; au: string; nt?: string };
+type Lane = { n: string; p: number[][][]; ty: string; wk: number[][]; fr: number[][]; sa: number[][]; k: number; v: string; c: string; st: number; au: string; nt?: string; o?: number; h?: number };
 // lanes.json is stored compactly: geometry is delta-encoded integer micro-degrees (1e5,
 // ~1.1 m precision, well inside GPS noise) and empty fields are omitted. This roughly
 // halves the data payload (572 KB -> 295 KB raw, 119 KB -> 65 KB gzipped) with no
 // measurable change to lane matching (simulated-track test unchanged).
-type RawLane = { n: string; p: number[][]; ty?: string; wk?: number[][]; fr?: number[][]; sa?: number[][]; k?: number; v?: string; c?: string; st?: number; au: string; nt?: string };
+type RawLane = { n: string; p: number[][]; ty?: string; wk?: number[][]; fr?: number[][]; sa?: number[][]; k?: number; v?: string; c?: string; st?: number; au: string; nt?: string; o?: number; h?: number };
 export function decodeLane(r: RawLane): Lane {
     const p = r.p.map(flat => {
         const pts: number[][] = []; let la = 0, lo = 0;
         for (let i = 0; i + 1 < flat.length; i += 2) { la += flat[i]; lo += flat[i + 1]; pts.push([la / 1e5, lo / 1e5]); }
         return pts;
     });
-    return { n: r.n, p, ty: r.ty ?? '', wk: r.wk ?? [], fr: r.fr ?? [], sa: r.sa ?? [], k: r.k ?? 0, v: r.v ?? '', c: r.c ?? '', st: r.st ?? 0, au: r.au, nt: r.nt };
+    return { n: r.n, p, ty: r.ty ?? '', wk: r.wk ?? [], fr: r.fr ?? [], sa: r.sa ?? [], k: r.k ?? 0, v: r.v ?? '', c: r.c ?? '', st: r.st ?? 0, au: r.au, nt: r.nt, o: r.o, h: r.h };
 }
 export const LANES: Lane[] = (lanesRaw as RawLane[]).map(decodeLane);
+// Occupancy (carpool) requirement from the government source: HOV = minimum occupants
+// for a private vehicle to use the lane; HOT = minimum occupants for free entry to a
+// toll (fast) lane. Only shown where the source actually carries it (36 lanes).
+export function occText(l: Lane): string {
+    if (!l.o) return '';
+    return l.h ? `נתיב מהיר בתשלום; כניסה חינם עם ${l.h}+ נוסעים ברכב` : `מותר לרכב פרטי עם ${l.o}+ נוסעים ברכב`;
+}
 
 type TP = { lat: number; lon: number; acc: number; t: number };
 type Pos = { lat: number; lon: number; acc: number; heading: number | null; speed: number | null; manual: boolean; ts: number; trk?: TP[] };
@@ -248,6 +255,7 @@ const IC = {
     mute: <><path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5H4z" /><path d="M16 9.5l5 5M21 9.5l-5 5" /></>,
     gauge: <><path d="M4.5 19a9 9 0 1 1 15 0" /><path d="M12 14l4-5" /><path d="M12 14h.01" /></>,
     search: <><circle cx="11" cy="11" r="7" /><path d="M20.5 20.5 16.5 16.5" /></>,
+    users: <><circle cx="9" cy="8.5" r="3.2" /><path d="M3.5 20c.6-3.2 2.8-5 5.5-5s4.9 1.8 5.5 5" /><circle cx="17" cy="9.5" r="2.6" /><path d="M16.5 15.2c2.2.2 3.7 1.8 4.2 4.3" /></>,
 };
 const VEH_ICON: Record<string, React.ReactNode> = { car: IC.car, moto: IC.moto, taxi: IC.taxi, ev: IC.bolt, van: IC.van, dis: IC.access };
 const stateIcon = (lv: Level) => lv === 'active' ? IC.noEntry : lv === 'inactive' ? IC.check : lv === 'unknown' ? IC.question : IC.pin;
@@ -833,6 +841,7 @@ export function App() {
                         <div className="bl-text">
                             <div className="bl-title">{res.title}</div>
                             <div className="bl-detail">{res.detail}</div>
+                            {res.lanes[0]?.lane && occText(res.lanes[0].lane) && <div className="bl-occ"><Ic c={IC.users} size={15} />{occText(res.lanes[0].lane)}</div>}
                             {preClose && <div className="bl-preclose">{preClose}</div>}
                             {holidayNote() && <div className="bl-hol">{holidayNote()}</div>}
                             {!online && <div className="bl-geo">אין חיבור לאינטרנט. חלק מהמפה עלול לא להיטען, אבל המצב נקבע לפי הנתונים השמורים באפליקציה.</div>}
@@ -855,6 +864,7 @@ export function App() {
                     <div className="bl-card bl-sel" dir="rtl" onClick={e => e.stopPropagation()} onPointerDown={e => e.stopPropagation()}>
                         <div className="bl-lane-h"><div className="bl-lane-tt" data-level={st.level}><Ic c={stateIcon(st.level)} size={18} /><b>{selected.n}</b></div><button type="button" className="bl-x" aria-label="סגור" onClick={() => setSelected(null)}>✕</button></div>
                         <div className="bl-now" data-level={st.level}>{preview ? `ב${DAY_NAMES[preview.day]} ${fmt(preview.min)}: ` : 'כרגע: '}{st.allowed ? `מותר לך (${veh.name})` : st.level === 'active' ? 'תחבורה ציבורית בלבד' : st.level === 'inactive' ? 'נסיעה חופשית' : 'אין מידע על שעות, בדוק תמרור'}{!st.allowed && st.next ? ` (${st.next})` : ''}</div>
+                        {occText(selected) && <div className="bl-occ"><Ic c={IC.users} size={15} />{occText(selected)}</div>}
                         <table className="bl-tbl"><tbody>
                             {rows.map(([lab, w]) => <tr key={lab}><td>{lab}</td><td>{wtxt(w)}</td></tr>)}
                         </tbody></table>
@@ -933,7 +943,7 @@ export function App() {
                                         <span className="bl-rdot" style={{ background: (dark ? DCOLORS : COLORS)[st.level] }} />
                                         <span className="bl-sresult-t">
                                             <b>{lane.n}</b>
-                                            <small>{lane.au} · היום: {hoursText(lane, effDay)}{vehTxt(lane.v) ? ` · מורשים: ${vehTxt(lane.v)}` : ''} · {st.level === 'active' ? 'אסור כרגע' : st.level === 'inactive' ? 'מותר כרגע' : 'אין מידע על שעות'}</small>
+                                            <small>{lane.au} · היום: {hoursText(lane, effDay)}{vehTxt(lane.v) ? ` · מורשים: ${vehTxt(lane.v)}` : ''} · {st.level === 'active' ? 'אסור כרגע' : st.level === 'inactive' ? 'מותר כרגע' : 'אין מידע על שעות'}{occText(lane) ? ` · ${occText(lane)}` : ''}</small>
                                         </span>
                                     </button>
                                 );
@@ -1072,6 +1082,7 @@ export function App() {
                             <div className="bl-drive-icon"><Ic c={stateIcon(res.level)} size={54} /></div>
                             <div className="bl-drive-status">{statusTxt}</div>
                             <div className="bl-drive-lane">{lane ? lane.n : geoMsg || 'מחכה למיקום…'}</div>
+                            {lane && occText(lane) && <div className="bl-drive-occ">{occText(lane)}</div>}
                             {changeTxt && <div className="bl-drive-change"><Ic c={IC.clock} size={16} />{changeTxt}</div>}
                             {preClose && <div className="bl-drive-preclose">{preClose}</div>}
                             {holidayNote() && <div className="bl-drive-hol">{holidayNote()}</div>}

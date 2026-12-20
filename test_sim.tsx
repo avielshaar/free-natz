@@ -1,5 +1,5 @@
 declare const process: any;
-import { evaluate, VEHICLES, laneStateV, lanesAlongRoute, LANES, alertTransition, preCloseWarning, nextChangeMins, searchLanes } from './src/App';
+import { evaluate, VEHICLES, laneStateV, lanesAlongRoute, LANES, alertTransition, preCloseWarning, nextChangeMins, searchLanes, occText } from './src/App';
 const L: any[] = LANES as any;
 const kx = (la: number) => 111320 * Math.cos(la * Math.PI / 180), ky = 110574;
 function rnd() { let s = 12345; return () => (s = (s * 1664525 + 1013904223) % 4294967296) / 4294967296; }
@@ -80,3 +80,7 @@ check('search empty for nonsense', searchLanes('זזזזזז').length === 0);
 check('search needs 2+ chars', searchLanes('א').length === 0);
 if (failures) { console.error(failures + ' check(s) failed'); process.exit(1); }
 console.log('Upgrade checks passed.');
+check('occupancy lanes present from source', L.filter((l: any) => l.o).length === 36 && L.some((l: any) => l.h === 3));
+check('occText carpool and toll', occText({ o: 4 } as any).includes('4+') && occText({ o: 3, h: 3 } as any).includes('חינם') && occText({} as any) === '');
+if (failures) { console.error(failures + ' check(s) failed'); process.exit(1); }
+console.log('Occupancy checks passed.');
