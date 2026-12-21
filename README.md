@@ -53,6 +53,7 @@ This repository used to be called `natz-meter`; the old URL redirects here.
 | `au` | Issuing authority (usually the city) |
 | `p` | Geometry, compactly encoded: an array of polylines, each a flat list of delta-encoded integer micro-degrees (1e5) decoded at load by `decodeLane` in `App.tsx` |
 | `nt` | Optional free-text note shown on the card |
+| `uv` | `1` when the segment's 24/7 hours are suspect/unverified (see below); the app shows "שעות לא מאומתות — בדוק תמרור" |
 
 Hours were re-audited lane by lane against the live data.gov.il dataset (Dec 2026): 1,001 of 1,008 segments matched the source exactly on hours and allowed vehicles; three segments the source now marks cancelled were removed, and segments with missing or ambiguous source hours are flagged in the app as unverified.
 
@@ -124,3 +125,12 @@ Your location is processed on the device and is not sent to any server. The only
 ## Disclaimer
 
 This is an independent project and is not affiliated with the Ministry of Transport. The app is informational: it is not legal advice and does not replace the signage on the road, which always prevails. Do not look at the screen while driving. The dataset can be out of date, and holidays and special days are not modelled.
+
+
+## Suspect 24/7 hours and correction layer (Dec 2026)
+
+The government source carries default `00:00–24:00` hours on some unsurveyed segments (for example Derech Levi Eshkol in Holon), so matching the source is not verification against the signed hours. On 21 Dec 2026 the live `nataz_kayam` dataset (package modified 2026-12-07) was recomputed: a segment is flagged `uv: 1` when it is an urban right/left lane, 24h on weekdays and Saturday, with no legitimacy signal (no BRT, no physical division, no road name, no enforcement, HOV/HOT = 0), `PAINT = ללא`, and `LASTCHANGE` more than two years old. That gave 63 source records, 60 of which are present in `lanes.json` and flagged; the app shows "שעות לא מאומתות — בדוק תמרור" on the status card, lane card, search results and driving mode. Flagged does not mean the hours are known wrong.
+
+`src/corrections.json` lists municipal contradictions found by cross-checking Tel Aviv, Jerusalem, Haifa and Holon lists (Yitzhak Elhanan and Derech Shlomo in Tel Aviv, Begin/Yirmiyahu in Jerusalem, Tzahal and Ben Yehuda/Dizengoff Saturday hours, HaLochamim in Holon). Municipal hours are usually enforcement hours, not signed lane hours, so entries stay pending sign-photo confirmation and never silently overwrite `lanes.json`.
+
+Data-refresh check against the 2026-12-07 source: 857 app segments match source hours exactly by name+authority, 147 use name variants that do not join directly, and one joined segment differs (Yigal Alon northbound: app 07:00–19:00 / Fri 07:00–17:00 vs source 07:00–14:00 both) — left unchanged pending verification, not guessed.

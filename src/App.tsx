@@ -1,19 +1,19 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import lanesRaw from './lanes.json';
 
-type Lane = { n: string; p: number[][][]; ty: string; wk: number[][]; fr: number[][]; sa: number[][]; k: number; v: string; c: string; st: number; au: string; nt?: string; o?: number; h?: number };
+type Lane = { n: string; p: number[][][]; ty: string; wk: number[][]; fr: number[][]; sa: number[][]; k: number; v: string; c: string; st: number; au: string; nt?: string; o?: number; h?: number; uv?: number };
 // lanes.json is stored compactly: geometry is delta-encoded integer micro-degrees (1e5,
 // ~1.1 m precision, well inside GPS noise) and empty fields are omitted. This roughly
 // halves the data payload (572 KB -> 295 KB raw, 119 KB -> 65 KB gzipped) with no
 // measurable change to lane matching (simulated-track test unchanged).
-type RawLane = { n: string; p: number[][]; ty?: string; wk?: number[][]; fr?: number[][]; sa?: number[][]; k?: number; v?: string; c?: string; st?: number; au: string; nt?: string; o?: number; h?: number };
+type RawLane = { n: string; p: number[][]; ty?: string; wk?: number[][]; fr?: number[][]; sa?: number[][]; k?: number; v?: string; c?: string; st?: number; au: string; nt?: string; o?: number; h?: number; uv?: number };
 export function decodeLane(r: RawLane): Lane {
     const p = r.p.map(flat => {
         const pts: number[][] = []; let la = 0, lo = 0;
         for (let i = 0; i + 1 < flat.length; i += 2) { la += flat[i]; lo += flat[i + 1]; pts.push([la / 1e5, lo / 1e5]); }
         return pts;
     });
-    return { n: r.n, p, ty: r.ty ?? '', wk: r.wk ?? [], fr: r.fr ?? [], sa: r.sa ?? [], k: r.k ?? 0, v: r.v ?? '', c: r.c ?? '', st: r.st ?? 0, au: r.au, nt: r.nt, o: r.o, h: r.h };
+    return { n: r.n, p, ty: r.ty ?? '', wk: r.wk ?? [], fr: r.fr ?? [], sa: r.sa ?? [], k: r.k ?? 0, v: r.v ?? '', c: r.c ?? '', st: r.st ?? 0, au: r.au, nt: r.nt, o: r.o, h: r.h, uv: r.uv };
 }
 export const LANES: Lane[] = (lanesRaw as RawLane[]).map(decodeLane);
 // Occupancy (carpool) requirement from the government source: HOV = minimum occupants
@@ -842,6 +842,7 @@ export function App() {
                             <div className="bl-title">{res.title}</div>
                             <div className="bl-detail">{res.detail}</div>
                             {res.lanes[0]?.lane && occText(res.lanes[0].lane) && <div className="bl-occ"><Ic c={IC.users} size={15} />{occText(res.lanes[0].lane)}</div>}
+                            {res.lanes[0]?.lane?.uv ? <div className="bl-unverified"><Ic c={IC.question} size={16} /><span>שעות לא מאומתות — בדוק תמרור</span></div> : null}
                             {preClose && <div className="bl-preclose">{preClose}</div>}
                             {holidayNote() && <div className="bl-hol">{holidayNote()}</div>}
                             {!online && <div className="bl-geo">אין חיבור לאינטרנט. חלק מהמפה עלול לא להיטען, אבל המצב נקבע לפי הנתונים השמורים באפליקציה.</div>}
@@ -869,7 +870,7 @@ export function App() {
                             {rows.map(([lab, w]) => <tr key={lab}><td>{lab}</td><td>{wtxt(w)}</td></tr>)}
                         </tbody></table>
                         {holidayNote() && <div className="bl-hol">{holidayNote()}</div>}
-                        {(!selected.k || selected.nt) && <div className="bl-unverified"><Ic c={IC.question} size={16} /><span>{!selected.k ? 'השעות של הנתיב הזה לא מאומתות: אין שעות במאגר הממשלתי. בדוק תמרור.' : 'השעות של הנתיב הזה לא מאומתות במלואן במאגר הממשלתי. בדוק תמרור.'}</span></div>}
+                        {(!selected.k || selected.nt || selected.uv) && <div className="bl-unverified"><Ic c={IC.question} size={16} /><span>{!selected.k ? 'השעות של הנתיב הזה לא מאומתות: אין שעות במאגר הממשלתי. בדוק תמרור.' : selected.uv ? 'שעות לא מאומתות — בדוק תמרור. המאגר הממשלתי מציג 24 שעות, אבל הרשומה ישנה ולא אומתה מול השילוט.' : 'השעות של הנתיב הזה לא מאומתות במלואן במאגר הממשלתי. בדוק תמרור.'}</span></div>}
                         <div className="bl-allowed"><Ic c={IC.bus} size={16} /><span>מורשים בזמן ההגבלה:</span>
                             <span className="bl-vehicons">
                                 <span className="bl-vehicon" title="תחבורה ציבורית"><Ic c={IC.bus} size={17} /></span>
@@ -943,7 +944,7 @@ export function App() {
                                         <span className="bl-rdot" style={{ background: (dark ? DCOLORS : COLORS)[st.level] }} />
                                         <span className="bl-sresult-t">
                                             <b>{lane.n}</b>
-                                            <small>{lane.au} · היום: {hoursText(lane, effDay)}{vehTxt(lane.v) ? ` · מורשים: ${vehTxt(lane.v)}` : ''} · {st.level === 'active' ? 'אסור כרגע' : st.level === 'inactive' ? 'מותר כרגע' : 'אין מידע על שעות'}{occText(lane) ? ` · ${occText(lane)}` : ''}</small>
+                                            <small>{lane.au} · היום: {hoursText(lane, effDay)}{vehTxt(lane.v) ? ` · מורשים: ${vehTxt(lane.v)}` : ''} · {st.level === 'active' ? 'אסור כרגע' : st.level === 'inactive' ? 'מותר כרגע' : 'אין מידע על שעות'}{occText(lane) ? ` · ${occText(lane)}` : ''}{lane.uv ? ' · שעות לא מאומתות — בדוק תמרור' : ''}</small>
                                         </span>
                                     </button>
                                 );
@@ -1083,6 +1084,7 @@ export function App() {
                             <div className="bl-drive-status">{statusTxt}</div>
                             <div className="bl-drive-lane">{lane ? lane.n : geoMsg || 'מחכה למיקום…'}</div>
                             {lane && occText(lane) && <div className="bl-drive-occ">{occText(lane)}</div>}
+                            {lane?.uv ? <div className="bl-drive-hol">שעות לא מאומתות — בדוק תמרור</div> : null}
                             {changeTxt && <div className="bl-drive-change"><Ic c={IC.clock} size={16} />{changeTxt}</div>}
                             {preClose && <div className="bl-drive-preclose">{preClose}</div>}
                             {holidayNote() && <div className="bl-drive-hol">{holidayNote()}</div>}
